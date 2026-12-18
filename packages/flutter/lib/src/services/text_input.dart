@@ -1871,6 +1871,20 @@ class TextInputConnection {
     TextInput._instance._currentConnection = null;
     assert(!attached);
   }
+
+  /// Makes this connection current again, keeping the client id the platform
+  /// is already using.
+  ///
+  /// Call this when the platform restores input focus to this connection's
+  /// client after [connectionClosedReceived], instead of attaching a new
+  /// connection. Editing state that the platform sends immediately after
+  /// restoring focus carries the client id it already holds, and a connection
+  /// attached in the meantime would carry a different one, so that state would
+  /// be discarded.
+  void reattach(TextInputConfiguration configuration) {
+    TextInput._instance._attach(this, configuration);
+    assert(attached);
+  }
 }
 
 TextInputAction _toTextInputAction(String action) {

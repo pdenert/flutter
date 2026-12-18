@@ -2584,6 +2584,13 @@ class EditableTextState extends State<EditableText>
   TextInputConnection? _textInputConnection;
   bool get _hasInputConnection => _textInputConnection?.attached ?? false;
 
+  // The connection the platform reported closed in [connectionClosed], kept so
+  // that [onFocusReceived] can take it back if the platform then restores focus
+  // to it. Connections this client closes itself go through
+  // [_closeInputConnectionIfNeeded] and are not tracked here, and the reference
+  // is dropped as soon as it is used or a new connection is attached.
+  TextInputConnection? _closedConnection;
+
   TextSelectionOverlay? _selectionOverlay;
   ScrollNotificationObserverState? _scrollNotificationObserver;
   ({TextEditingValue value, Rect selectionBounds})? _dataWhenToolbarShowScheduled;
@@ -4168,6 +4175,7 @@ class EditableTextState extends State<EditableText>
       // _needsAutofill changes to false from true, the platform needs to be
       // notified to exclude this field from the autofill context. So we need to
       // provide the autofillId.
+      _closedConnection = null;
       _textInputConnection = _needsAutofill && currentAutofillScope != null
           ? currentAutofillScope!.attach(this, _effectiveAutofillClient.textInputConfiguration)
           : TextInput.attach(this, _effectiveAutofillClient.textInputConfiguration);
@@ -4254,6 +4262,18 @@ class EditableTextState extends State<EditableText>
   @override
   bool onFocusReceived() {
     if (mounted && !_hasFocus && widget.focusNode.canRequestFocus) {
+      // The platform restored input focus after reporting the connection
+      // closed, so take that connection back instead of letting
+      // _openInputConnection attach a new one. Text the platform delivers
+      // immediately afterwards, such as the address picked from an iOS AutoFill
+      // sheet, carries the client id of the old connection.
+      // See https://github.com/flutter/flutter/issues/157495.
+      final TextInputConnection? closed = _closedConnection;
+      _closedConnection = null;
+      if (closed != null && _textInputConnection == null) {
+        _textInputConnection = closed;
+        closed.reattach(_effectiveAutofillClient.textInputConfiguration);
+      }
       widget.focusNode.requestFocus();
       return true;
     }
@@ -4264,6 +4284,7 @@ class EditableTextState extends State<EditableText>
   void connectionClosed() {
     if (_hasInputConnection) {
       _textInputConnection!.connectionClosedReceived();
+      _closedConnection = _textInputConnection;
       _textInputConnection = null;
       _lastKnownRemoteTextEditingValue = null;
       widget.focusNode.unfocus();
